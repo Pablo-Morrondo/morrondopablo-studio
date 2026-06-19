@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>morrondopablo — Estudio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* === TOKENS === */
+  --asphalt:#1C1B19;
+  --asphalt-soft:#26241F;
+  --asphalt-card:#2E2B25;
+  --bone:#F5F2EC;
+  --bone-dim:#D9D3C6;
+  --rust:#C45A3B;
+  --rust-bright:#E06E4A;
+  --moss:#5B6B4F;
+  --sand:#D4C4A8;
+  --line:rgba(245,242,236,0.12);
+  --line-soft:rgba(245,242,236,0.07);
+
+  --font-display:'Archivo Black', sans-serif;
+  --font-body:'Archivo', sans-serif;
+  --font-mono:'Space Mono', monospace;
+
+  --radius-l:22px;
+  --radius-m:14px;
+  --radius-s:8px;
+}
+
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--asphalt);
+  color:var(--bone);
+  font-family:var(--font-body);
+  overflow-x:hidden;
+  min-height:100vh;
+}
+
+/* Grain texture overlay for whole app */
+body::before{
+  content:"";
+  position:fixed; inset:0;
+  pointer-events:none;
+  z-index:9999;
+  opacity:0.035;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode:overlay;
+}
+
+::-webkit-scrollbar{width:6px; height:6px;}
+::-webkit-scrollbar-thumb{background:var(--line); border-radius:10px;}
+::-webkit-scrollbar-track{background:transparent;}
+
+a{color:inherit; text-decoration:none;}
+button{font-family:inherit; cursor:pointer; border:none; background:none; color:inherit;}
+input,textarea,select{font-family:inherit; color:inherit;}
+
+/* ============ APP SHELL ============ */
+.app-shell{
+  max-width:520px;
+  margin:0 auto;
+  min-height:100vh;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  background:
+    radial-gradient(ellipse 800px 400px at 50% -10%, rgba(196,90,59,0.18), transparent 60%),
+    var(--asphalt);
+}
+
+/* ===== TOP HEADER ===== */
+.topbar{
+  position:sticky; top:0; z-index:100;
+  padding:18px 20px 14px;
+  background:linear-gradient(180deg, var(--asphalt) 60%, rgba(28,27,25,0.85) 90%, transparent);
+  backdrop-filter:blur(6px);
+}
+.topbar-row{
+  display:flex; align-items:center; justify-content:space-between;
+}
+.brand{
+  display:flex; align-items:center; gap:10px;
+}
+.brand-mark{
+  width:38px; height:38px;
+  border-radius:10px;
+  background:linear-gradient(135deg, var(--rust), #8a3a24);
+  display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-display);
+  font-size:17px;
+  color:var(--bone);
+  flex-shrink:0;
+  box-shadow:0 4px 14px rgba(196,90,59,0.35);
+}
+.brand-text{display:flex; flex-direction:column; line-height:1.05;}
+.brand-text .handle{font-family:var(--font-display); font-size:15px; letter-spacing:0.2px;}
+.brand-text .sub{font-family:var(--font-mono); font-size:10px; color:var(--bone-dim); letter-spacing:0.5px; margin-top:3px; text-transform:uppercase;}
+
+.status-chip{
+  font-family:var(--font-mono);
+  font-size:9.5px;
+  letter-spacing:0.5px;
+  text-transform:uppercase;
+  color:var(--moss);
+  border:1px solid rgba(91,107,79,0.5);
+  background:rgba(91,107,79,0.12);
+  padding:6px 10px;
+  border-radius:20px;
+  display:flex; align-items:center; gap:6px;
+}
+.status-chip .dot{width:6px; height:6px; border-radius:50%; background:#8fae6f; box-shadow:0 0 6px #8fae6f;}
+
+/* ===== MAIN VIEWS ===== */
+.view{
+  flex:1;
+  padding:4px 20px 110px;
+  animation:fadeIn 0.35s ease;
+}
+.view.hidden{display:none;}
+@keyframes fadeIn{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);}}
+
+/* ===== BOTTOM NAV ===== */
+.bottom-nav{
+  position:fixed;
+  bottom:0; left:0; right:0;
+  z-index:200;
+  display:flex; justify-content:center;
+}
+.bottom-nav-inner{
+  width:100%; max-width:520px;
+  margin:0 16px 16px;
+  display:flex;
+  background:rgba(38,36,31,0.92);
+  backdrop-filter:blur(16px) saturate(160%);
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:6px;
+  box-shadow:0 12px 32px rgba(0,0,0,0.45);
+}
+@media(min-width:560px){ .bottom-nav-inner{margin:0 0 16px;} }
+
+.nav-btn{
+  flex:1;
+  display:flex; flex-direction:column; align-items:center; gap:4px;
+  padding:9px 4px 8px;
+  border-radius:14px;
+  color:var(--bone-dim);
+  transition:all 0.25s ease;
+  position:relative;
+}
+.nav-btn svg{width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.8;}
+.nav-btn .nav-label{font-size:9.5px; font-family:var(--font-mono); letter-spacing:0.3px; text-transform:uppercase;}
+.nav-btn.active{
+  color:var(--bone);
+  background:linear-gradient(160deg, var(--rust), #9c3f29);
+}
+.nav-btn.active svg{stroke:var(--bone);}
+
+/* ===== SECTION HEADERS ===== */
+.section-eyebrow{
+  font-family:var(--font-mono);
+  font-size:10px;
+  letter-spacing:1.5px;
+  text-transform:uppercase;
+  color:var(--rust-bright);
+  margin-bottom:6px;
+  display:flex; align-items:center; gap:8px;
+}
+.section-eyebrow::before{content:""; width:14px; height:1px; background:var(--rust-bright);}
+.section-title{
+  font-family:var(--font-display);
+  font-size:26px;
+  line-height:1.08;
+  margin:0 0 4px;
+  letter-spacing:-0.3px;
+}
+.section-desc{
+  font-size:13.5px;
+  color:var(--bone-dim);
+  line-height:1.5;
+  margin:0 0 20px;
+  max-width:42ch;
+}
+
+/* ===== CARDS ===== */
+.card{
+  background:var(--asphalt-card);
+  border:1px solid var(--line-soft);
+  border-radius:var(--radius-l);
+  padding:18px;
+}
+
+/* ===== BUTTONS ===== */
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  padding:13px 20px;
+  border-radius:14px;
+  font-family:var(--font-body);
+  font-weight:700;
+  font-size:13.5px;
+  letter-spacing:0.1px;
+  transition:transform 0.15s ease, opacity 0.15s ease;
+}
+.btn:active{transform:scale(0.96);}
+.btn-primary{
+  background:linear-gradient(160deg, var(--rust-bright), var(--rust) 60%, #8f3a26);
+  color:var(--bone);
+  box-shadow:0 6px 18px rgba(196,90,59,0.3);
+}
+.btn-ghost{
+  background:rgba(245,242,236,0.06);
+  border:1px solid var(--line);
+  color:var(--bone);
+}
+.btn-ig{
+  background:linear-gradient(135deg,#4f5bd5,#962fbf,#d62976,#fa7e1e,#feda75);
+  color:#fff;
+}
+.btn-block{width:100%;}
+.btn-sm{padding:9px 14px; font-size:12px; border-radius:11px;}
+.btn:disabled{opacity:0.4; pointer-events:none;}
+
+/* Loading shimmer */
+.skeleton{
+  background:linear-gradient(90deg, var(--asphalt-card) 25%, rgba(255,255,255,0.04) 50%, var(--asphalt-card) 75%);
+  background-size:200% 100%;
+  animation:shimmer 1.4s infinite;
+  border-radius:var(--radius-s);
+}
+@keyframes shimmer{0%{background-position:200% 0;} 100%{background-position:-200% 0;}}
+
+/* Toast */
+.toast{
+  position:fixed;
+  bottom:104px; left:50%;
+  transform:translateX(-50%) translateY(20px);
+  background:var(--bone);
+  color:var(--asphalt);
+  font-family:var(--font-body);
+  font-weight:700;
+  font-size:13px;
+  padding:12px 20px;
+  border-radius:30px;
+  z-index:500;
+  opacity:0;
+  pointer-events:none;
+  transition:all 0.3s cubic-bezier(.34,1.56,.64,1);
+  box-shadow:0 10px 30px rgba(0,0,0,0.4);
+  display:flex; align-items:center; gap:8px;
+  white-space:nowrap;
+}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+/* scroll-reveal helper */
+.fade-up{animation:fadeUp 0.4s ease backwards;}
+@keyframes fadeUp{from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);}}
+
+/* ===== RANGE SLIDERS (editor) ===== */
+input[type="range"].adj-slider{
+  -webkit-appearance:none;
+  appearance:none;
+  height:4px;
+  border-radius:4px;
+  outline:none;
+  cursor:pointer;
+}
+input[type="range"].adj-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;
+  appearance:none;
+  width:18px; height:18px;
+  border-radius:50%;
+  background:var(--bone);
+  border:3px solid var(--rust);
+  box-shadow:0 2px 6px rgba(0,0,0,0.35);
+  cursor:pointer;
+  margin-top:0;
+}
+input[type="range"].adj-slider::-moz-range-thumb{
+  width:18px; height:18px;
+  border-radius:50%;
+  background:var(--bone);
+  border:3px solid var(--rust);
+  box-shadow:0 2px 6px rgba(0,0,0,0.35);
+  cursor:pointer;
+}
+input[type="range"].adj-slider::-moz-range-track{
+  height:4px;
+  border-radius:4px;
+  background:transparent;
+}
+
+/* date input calendar picker icon visible on dark bg */
+input[type="date"]::-webkit-calendar-picker-indicator{
+  filter:invert(0.9);
+  cursor:pointer;
+}
+</style>
+</head>
+<body>
+
+<div class="app-shell" id="appShell">
+
+  <div class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <div class="brand-mark">M</div>
+        <div class="brand-text">
+          <span class="handle">@morrondopablo</span>
+          <span class="sub">Estudio · Gijón</span>
+        </div>
+      </div>
+      <div class="status-chip"><span class="dot"></span>relanzamiento</div>
+    </div>
+  </div>
+
+  <!-- ============ VIEW: HOME ============ -->
+  <div class="view" id="view-home"></div>
+
+  <!-- ============ VIEW: EDITOR ============ -->
+  <div class="view hidden" id="view-editor"></div>
+
+  <!-- ============ VIEW: CONTENT ASSISTANT ============ -->
+  <div class="view hidden" id="view-content"></div>
+
+  <!-- ============ VIEW: CALENDAR ============ -->
+  <div class="view hidden" id="view-calendar"></div>
+
+  <div class="bottom-nav">
+    <div class="bottom-nav-inner" id="bottomNav"></div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<input type="file" id="fileInput" accept="image/*" style="display:none;">
+
+<script src="app.js"></script>
+<script src="editor.js"></script>
+<script src="content.js"></script>
+<script src="calendar.js"></script>
+</body>
+</html>
