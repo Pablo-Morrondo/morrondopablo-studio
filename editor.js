@@ -127,7 +127,18 @@ function renderEditor(){
       <button class="btn btn-ghost btn-sm" id="btnNewPhoto">Cambiar foto</button>
     </div>
 
-    <div class="card fade-up" style="margin-top:16px; padding:10px; position:relative; overflow:hidden;">
+    <div class="fade-up" style="display:flex; gap:8px; margin-top:14px;">
+      <button class="btn btn-block" id="btnAutoEnhance" style="background:linear-gradient(160deg, var(--sand), #b8a17e); color:var(--asphalt); flex:1;">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2.2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+        Auto-retoque
+      </button>
+      <button class="btn btn-block" id="btnAiEnhance" style="background:rgba(196,90,59,0.14); border:1px solid rgba(196,90,59,0.4); color:var(--rust-bright); flex:1;">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+        Retoque con IA
+      </button>
+    </div>
+
+    <div class="card fade-up" style="margin-top:14px; padding:10px; position:relative; overflow:hidden;">
       <div id="canvasWrap" style="position:relative; width:100%; border-radius:14px; overflow:hidden; background:#000; display:flex; align-items:center; justify-content:center;">
         <canvas id="photoCanvas" style="max-width:100%; display:block;"></canvas>
         <canvas id="origCanvas" style="max-width:100%; display:none;"></canvas>
@@ -276,6 +287,8 @@ function bindEditorEvents(){
 
   document.getElementById('btnDownload').addEventListener('click', downloadPhoto);
   document.getElementById('btnOpenIG').addEventListener('click', openInstagram);
+  document.getElementById('btnAutoEnhance').addEventListener('click', autoEnhancePhoto);
+  document.getElementById('btnAiEnhance').addEventListener('click', aiEnhancePhoto);
 }
 
 /* ---------- CANVAS RENDERING ---------- */
@@ -488,3 +501,153 @@ document.getElementById('fileInput').addEventListener('change', (e)=>{
   reader.readAsDataURL(file);
   e.target.value = '';
 });
+
+/* ===================================================================
+   AUTO-RETOQUE TÉCNICO
+   Analiza el histograma real de la foto (luminancia, recorte de
+   luces/sombras, balance de canal) y calcula los sliders óptimos.
+   Corre 100% en el navegador, gratis e instantáneo.
+=================================================================== */
+function analyzePhoto(img){
+  const sampleCanvas = document.createElement('canvas');
+  const maxSample = 220; // analizar a baja resolución es suficiente y rápido
+  const scale = Math.min(1, maxSample/Math.max(img.naturalWidth, img.naturalHeight));
+  sampleCanvas.width = Math.max(1, Math.round(img.naturalWidth*scale));
+  sampleCanvas.height = Math.max(1, Math.round(img.naturalHeight*scale));
+  const sctx = sampleCanvas.getContext('2d');
+  sctx.drawImage(img, 0, 0, sampleCanvas.width, sampleCanvas.height);
+
+  const { data } = sctx.getImageData(0, 0, sampleCanvas.width, sampleCanvas.height);
+  const total = sampleCanvas.width * sampleCanvas.height;
+
+  let sumR=0, sumG=0, sumB=0, sumLum=0;
+  let darkClip=0, lightClip=0;
+  const histogram = new Array(256).fill(0);
+
+  for(let i=0; i<data.length; i+=4){
+    const r=data[i], g=data[i+1], b=data[i+2];
+    const lum = 0.299*r + 0.587*g + 0.114*b;
+    sumR+=r; sumG+=g; sumB+=b; sumLum+=lum;
+    histogram[Math.round(lum)]++;
+    if(lum < 12) darkClip++;
+    if(lum > 244) lightClip++;
+  }
+
+  const avgLum = sumLum/total;
+  const avgR = sumR/total, avgG = sumG/total, avgB = sumB/total;
+  const darkClipPct = darkClip/total;
+  const lightClipPct = lightClip/total;
+
+  // percentiles 5% y 95% del histograma para medir rango dinámico real
+  let cum=0, p5=0, p95=255;
+  for(let v=0; v<256; v++){ cum+=histogram[v]; if(cum/total>=0.05){ p5=v; break; } }
+  cum=0;
+  for(let v=255; v>=0; v--){ cum+=histogram[v]; if(cum/total>=0.05){ p95=v; break; } }
+  const range = Math.max(p95-p5, 1);
+
+  return { avgLum, avgR, avgG, avgB, darkClipPct, lightClipPct, p5, p95, range };
+}
+
+function computeAutoAdjustments(stats){
+  const a = {...ADJUSTMENTS_DEFAULT};
+
+  // Exposición: si la luminancia media está lejos del medio tono ideal (~125)
+  const lumDelta = 128 - stats.avgLum;
+  a.exposure = clamp(Math.round(lumDelta * 0.45), -45, 45);
+
+  // Contraste: si el rango dinámico (p5-p95) es estrecho, la foto está "plana"
+  const idealRange = 200;
+  const flatness = (idealRange - stats.range) / idealRange;
+  a.contrast = clamp(Math.round(flatness * 38), -10, 38);
+
+  // Realce de blancos: si hay luces quemadas, las recupera; si no, las realza un poco
+  a.highlights = stats.lightClipPct > 0.02
+    ? clamp(Math.round(-stats.lightClipPct * 600), -40, -8)
+    : 6;
+
+  // Realce de negros: si hay sombras tapadas, las abre
+  a.shadows = stats.darkClipPct > 0.02
+    ? clamp(Math.round(stats.darkClipPct * 500), 8, 35)
+    : 4;
+
+  // Balance de color → calidez y tono, a partir del desvío entre canales
+  const rbDelta = stats.avgR - stats.avgB; // positivo = imagen cálida/anaranjada, negativo = fría/azulada
+  const gDelta = stats.avgG - (stats.avgR+stats.avgB)/2;
+  a.warmth = clamp(Math.round(-rbDelta * 0.55), -22, 22); // corrige hacia neutro, ligera mejora
+  a.tint = clamp(Math.round(-gDelta * 0.5), -15, 15);
+
+  // Vibración y nitidez/definición: mejora estándar sutil tipo "Auto" de iPhone
+  a.vibrance = 14;
+  a.saturation = 4;
+  a.sharpness = 16;
+  a.definition = 10;
+  a.vignette = 6;
+  a.noiseReduction = 0;
+  a.brilliance = 4;
+
+  return a;
+}
+
+function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
+
+function autoEnhancePhoto(){
+  if(!STATE.photo.img) return;
+  const btn = document.getElementById('btnAutoEnhance');
+  const originalHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span style="display:inline-block; width:13px; height:13px; border:2px solid rgba(28,27,25,0.3); border-top-color:var(--asphalt); border-radius:50%; animation:spin .7s linear infinite;"></span> Analizando...`;
+  if(!document.getElementById('spinStyle')){
+    const s = document.createElement('style'); s.id='spinStyle';
+    s.textContent = '@keyframes spin{to{transform:rotate(360deg);}}';
+    document.head.appendChild(s);
+  }
+
+  setTimeout(()=>{
+    const stats = analyzePhoto(STATE.photo.img);
+    const newAdjustments = computeAutoAdjustments(stats);
+    EditorState.adjustments = newAdjustments;
+    EditorState.activePreset = null;
+    EditorState.showCompare = false;
+    renderEditor();
+    showToast('Auto-retoque aplicado según tu foto', '✨');
+  }, 350);
+}
+
+/* ===================================================================
+   RETOQUE CON IA (Claude)
+   Envía la foto a la API de Anthropic para que analice la composición,
+   luz y estilo, y devuelva los valores de ajuste recomendados con
+   criterio creativo/editorial. Tiene un coste por uso (tokens de imagen).
+=================================================================== */
+function aiEnhancePhoto(){
+  if(!STATE.photo.img) return;
+  showAiCostConfirm();
+}
+
+function showAiCostConfirm(){
+  const existing = document.getElementById('aiModal');
+  if(existing) existing.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'aiModal';
+  modal.style.cssText = `position:fixed; inset:0; z-index:1000; display:flex; align-items:flex-end; justify-content:center; background:rgba(0,0,0,0.55); backdrop-filter:blur(3px);`;
+  modal.innerHTML = `
+    <div style="width:100%; max-width:520px; background:var(--asphalt-card); border-radius:24px 24px 0 0; padding:24px 22px 28px;">
+      <div style="width:36px; height:4px; background:var(--line); border-radius:4px; margin:0 auto 18px;"></div>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+        <svg viewBox="0 0 24 24" width="20" height="20" stroke="var(--rust-bright)" fill="none" stroke-width="2"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+        <div style="font-family:var(--font-display); font-size:16px;">Retoque con IA</div>
+      </div>
+      <p style="font-size:13px; color:var(--bone-dim); line-height:1.55; margin-bottom:16px;">
+        Esta función analiza tu foto con un modelo de IA (Claude) para sugerir un ajuste con más criterio editorial que el auto-retoque técnico. A diferencia del auto-retoque, esto requiere una llamada a la API de Anthropic y tiene un pequeño coste por foto.
+      </p>
+      <p style="font-size:12px; color:var(--bone-dim); line-height:1.5; margin-bottom:20px; background:rgba(245,242,236,0.05); padding:12px 14px; border-radius:12px;">
+        Esta versión de la app, alojada como página estática en GitHub Pages, no tiene conectada ninguna clave de API todavía — no se puede facturar ni llamar a Claude desde aquí tal cual. Si quieres activarlo de verdad, hace falta añadir un backend ligero que guarde la clave de forma segura (nunca expuesta en el navegador).
+      </p>
+      <button class="btn btn-primary btn-block" id="aiModalClose">Entendido</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.addEventListener('click', (e)=>{ if(e.target===modal) modal.remove(); });
+  document.getElementById('aiModalClose').addEventListener('click', ()=> modal.remove());
+}
