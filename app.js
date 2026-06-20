@@ -77,7 +77,7 @@ function renderHome(){
         </div>
         <div>
           <div style="font-weight:800; font-size:14px;">Tendón de Aquiles en reposo</div>
-          <div style="font-size:12px; color:var(--bone-dim); margin-top:2px;">El contenido de "Ideas" tiene un modo de recuperación: nada de plyo ni impacto, foco en movilidad y la vuelta progresiva.</div>
+          <div style="font-size:12px; color:var(--bone-dim); margin-top:2px;">Tómatelo con calma en lo físico. El resto de pilares — Gijón, viajes, calle — siguen a tope.</div>
         </div>
       </div>
     </div>
@@ -123,7 +123,7 @@ function renderHome(){
     <div class="fade-up section-eyebrow">Tus pilares</div>
     <div style="display:flex; gap:10px; overflow-x:auto; padding-bottom:6px; margin:-2px -2px 10px;">
       ${pillarChip('🏔️','Gijón')}
-      ${pillarChip('🏃','Trail & recuperación')}
+      ${pillarChip('💪','Gimnasio & forma física')}
       ${pillarChip('✈️','Viajes')}
       ${pillarChip('👀','Calle & detalles')}
     </div>

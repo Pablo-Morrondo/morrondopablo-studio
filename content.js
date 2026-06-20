@@ -1,138 +1,230 @@
 /* ===================================================================
-   ASISTENTE DE CONTENIDO
+   ASISTENTE DE CONTENIDO — versión basada en análisis de fotos
+   Subes 1+ fotos -> la app analiza luz/color/composición con heurísticas
+   técnicas (sin IA real, ver nota de coste) y sugiere formato, música,
+   caption y hashtags.
 =================================================================== */
 
-const TOPICS = [
-  { id:'gijon', label:'Gijón', icon:'🏔️' },
-  { id:'sport', label:'Deporte & recuperación', icon:'🏃' },
-  { id:'travel', label:'Viajes', icon:'✈️' },
-  { id:'street', label:'Calle & detalles', icon:'👀' },
+const ContentState = {
+  photos: [],          // array de {img, name}
+  analysis: null,       // resultado del análisis agregado
+  lastResult: null,
+};
+
+/* ---------- BANCOS DE CONTENIDO (genéricos, sin tema fijo) ---------- */
+const CAPTION_HOOKS = {
+  warm:[ // tonos cálidos, luz dorada
+    'Esto es lo que queda cuando la luz hace bien su trabajo',
+    'Un momento que no necesitaba más que estar ahí',
+    'La hora bonita, otra vez ganando',
+  ],
+  cool:[ // tonos fríos, azulados, atmosféricos
+    'Gris, bruma, y aun así con algo que contar',
+    'Esto no sale en postal, pero es lo que hay de verdad',
+    'A veces lo bonito es lo apagado',
+  ],
+  highContrast:[ // alto contraste, dramático
+    'Luz dura, sombra más dura, foto que se queda',
+    'No hacía falta más que esta luz',
+    'Esto pedía blanco y negro a gritos',
+  ],
+  vivid:[ // muy saturado, colorido
+    'Color a lo bestia, sin pedir perdón',
+    'No sé si fue el sitio o la luz, pero menudo color',
+    'Esto casi no necesita editarlo',
+  ],
+  neutral:[
+    'Una de esas fotos que casi se hacen solas',
+    'Lo cotidiano también merece su sitio aquí',
+    'Sin grandes pretensiones, solo un buen momento',
+  ],
+};
+
+const CAPTION_BODIES = [
+  'Cuéntame qué te transmite a ti.',
+  'A veces no hace falta más contexto que esto.',
+  'Guárdalo si te ha gustado, ayuda más de lo que parece.',
+  '¿Vosotros sois más de parar a mirar o de seguir caminando?',
+  'Esto es justo el tipo de cosas por las que volví a esta cuenta.',
+  'Llevaba tiempo queriendo compartir algo así.',
 ];
 
-const ContentState = { activeTab:'posts', activeTopic:'gijon', lastResult:null };
+const HASHTAG_POOL = {
+  warm:['#LuzDorada','#GoldenHour','#FotografíaCálida','#Atardecer'],
+  cool:['#Atmósfera','#TonosFríos','#FotografíaDeAmbiente','#DíaGris'],
+  highContrast:['#AltoContraste','#BlancoYNegro','#FotografíaDramática','#LuzYSombra'],
+  vivid:['#ColorPuro','#FotografíaVibrante','#SaturaciónAlta'],
+  neutral:['#MomentosCotidianos','#FotografíaEspontánea','#DetallesQueImportan'],
+  base:['#Gijón','#Asturias','#FotografíaDeAutor','#ContenidoOriginal','#VidaReal'],
+};
 
-/* ---------- DATA BANKS ---------- */
-const POST_BANK = {
-  gijon:[
-    { hook:'San Lorenzo a la hora en que nadie la fotografía', body:'Esa franja entre el último corredor y el primer turista, cuando la playa todavía es de los de aquí. Cuéntame qué hueco te hace sentir que la ciudad respira.', tags:['#Gijón','#SanLorenzo','#Asturias','#PaísínVerde','#VidaLocal','#GijónEsAsí','#NorteDeEspaña'] },
-    { hook:'Cimavilla no necesita filtro, pero yo se lo pongo igual', body:'Cuestas, sidra y un mirador que no sale en las guías. Un barrio que se cuenta solo si lo dejas.', tags:['#Cimavilla','#Gijón','#Asturias','#CascoAntiguo','#TapeoAsturiano','#FotografíaUrbana'] },
-    { hook:'El Cantábrico en su versión de martes cualquiera', body:'No hace falta una puesta de sol de postal. A veces el mar gris y la bruma cuentan mejor la historia de esta ciudad.', tags:['#Cantábrico','#Gijón','#Asturias','#MarDelNorte','#PaisajeAsturiano','#xixón'] },
-    { hook:'Lo que ves al cruzar el Puente de los Pescadores', body:'Un día normal en el puerto: redes, óxido, y gente que lleva aquí toda la vida haciendo lo mismo que hoy.', tags:['#Gijón','#Puerto','#Xixón','#Asturias','#VidaDePuerto','#FotografíaDeCalle'] },
+const MUSIC_BANK = {
+  warm:[
+    { title:'Indie folk cálido, guitarra acústica suave', vibe:'Para momentos dorados, atardeceres, calma' },
+    { title:'Soul/R&B suave, voz cercana', vibe:'Buen acompañamiento para retratos y momentos lentos' },
+    { title:'Lo-fi cálido con vinilo de fondo', vibe:'Nostalgia sin ser triste' },
   ],
-  sport:[
-    { hook:'Semana X sin correr, y sigo aquí', body:'El tendón de Aquiles no entiende de ganas. Hoy toca movilidad, paciencia y recordar por qué empecé esto. La vuelta se construye así, no en una carrera.', tags:['#Recuperación','#TendónDeAquiles','#TrailRunning','#VueltaAlDeporte','#Fisioterapia','#MenteDeCorredor','#ProcesoNoMeta'] },
-    { hook:'Lo que el gimnasio me enseña cuando no puedo correr', body:'Fuerza, isométricos y mucho trabajo de tobillo. No es el plan que quería, pero es el que toca, y eso también es entrenar.', tags:['#GymLife','#Rehab','#Trail','#FuerzaYControl','#VueltaProgresiva','#AsturiasRunning'] },
-    { hook:'Trail running en Asturias: la ruta que más echo de menos', body:'Un perfil de subida que se mete en los gemelos y un mirador que paga cada metro. Pronto. De momento, la guardo aquí.', tags:['#TrailRunningAsturias','#MonteAsturiano','#RunningGijón','#TrailLife','#PicosCercanos'] },
-    { hook:'Diario de una lesión: lo que nadie te cuenta', body:'No es solo el tendón, es la cabeza. Aprender a no compararte con el de hace tres meses es parte del entreno.', tags:['#LesiónDeportiva','#SaludMental','#TrailRunning','#Recuperación','#ComunidadRunner'] },
+  cool:[
+    { title:'Ambient/atmosférico, sintetizadores suaves', vibe:'Encaja con niebla, mar gris, ciudad en calma' },
+    { title:'Post-rock instrumental suave', vibe:'Da peso emocional sin necesitar letra' },
+    { title:'Piano minimalista', vibe:'Funciona muy bien en reels lentos y contemplativos' },
   ],
-  travel:[
-    { hook:'Lo que aprendí viajando solo esta vez', body:'Sin itinerario cerrado, con la cámara siempre a mano. Las mejores fotos no estaban en la lista.', tags:['#ViajarSolo','#TravelDiary','#Wanderlust','#FotografíaDeViajes','#SlowTravel'] },
-    { hook:'Una calle que no estaba en ninguna guía', body:'Me perdí buscando un café y encontré esto. A veces el mejor plan es no tener plan.', tags:['#ViajesConHistoria','#StreetPhotography','#TravelGram','#DescubrimientoDeViaje'] },
-    { hook:'Comparando el norte de España con lo que acabo de ver', body:'Cada viaje me hace valorar más Asturias, y a la vez me da ganas de no volver nunca a casa. Las dos cosas a la vez.', tags:['#TravelAndCompare','#Asturias','#ViajarEsAprender','#TravelPhotography'] },
+  highContrast:[
+    { title:'Cinematográfico con tensión creciente', vibe:'Para reels con cortes secos y mucho contraste visual' },
+    { title:'Electrónica oscura, ritmo marcado', vibe:'Da fuerza dramática a blanco y negro o luz dura' },
   ],
-  street:[
-    { hook:'Una señal oxidada que llevaba ahí más tiempo que yo', body:'Las cosas pequeñas y feas también merecen una foto bien hecha. Esto es lo que veo cuando voy caminando sin prisa.', tags:['#StreetPhotography','#DetallesQueImportan','#FotografíaCallejera','#BellezaCotidiana','#OjoEntrenado'] },
-    { hook:'Algo curioso que vi hoy y no pude dejar pasar', body:'No sé bien por qué me paré a fotografiar esto, pero ahí está la gracia de caminar mirando de verdad.', tags:['#FotografíaEspontánea','#CuriosidadesUrbanas','#StreetArt','#MiradaAtenta'] },
-    { hook:'La composición que casi me pierdo por ir con prisa', body:'Luz, sombra y una geometría que solo dura un minuto. Esto es lo que más me gusta de salir con la cámara siempre encima.', tags:['#FotografíaUrbana','#LuzYSombra','#ComposiciónFotográfica','#CallesDeAsturias'] },
+  vivid:[
+    { title:'Pop/indie animado, ritmo medio-alto', vibe:'Combina con color saturado y energía' },
+    { title:'Afrobeat o latin suave', vibe:'Bueno para viajes y contenido con mucho color' },
+    { title:'Funk ligero', vibe:'Aporta movimiento sin ser agresivo' },
+  ],
+  neutral:[
+    { title:'Indie pop tranquilo', vibe:'Comodín que funciona en casi cualquier contenido del día a día' },
+    { title:'Bossa nova o jazz suave', vibe:'Para contenido pausado, de calle o de café' },
   ],
 };
 
-const STORY_BANK = {
-  gijon:[
-    { type:'Encuesta', icon:'📊', title:'¿San Lorenzo o Poniente?', detail:'Sticker de encuesta con dos fotos. Pregunta directa, sin texto de más.' },
-    { type:'Pregunta abierta', icon:'💬', title:'"¿Cuál es vuestro rincón secreto de Gijón?"', detail:'Caja de preguntas. Responde a 3-4 en stories siguientes para alargar la interacción.' },
-    { type:'Detrás de cámaras', icon:'🎬', title:'Cómo consigo esta foto', detail:'Boomerang o vídeo corto mostrando el ángulo real desde el que disparas, antes del recorte final.' },
-    { type:'Día a día', icon:'📍', title:'Ubicación + cuenta atrás a un plan', detail:'Sticker de ubicación en Cimavilla o el puerto + countdown a algo (quedada, ruta, evento).' },
-  ],
-  sport:[
-    { type:'Encuesta', icon:'📊', title:'¿Gym o reposo total hoy?', detail:'Encuesta rápida sobre tu rutina de recuperación, humaniza el proceso.' },
-    { type:'Pregunta abierta', icon:'💬', title:'"¿Alguien más ha pasado por una lesión de Aquiles?"', detail:'Caja de preguntas para crear comunidad con otros runners en rehab.' },
-    { type:'Detrás de cámaras', icon:'🎬', title:'Mi rutina real de fisio', detail:'Vídeo corto sin pulir: ejercicios, banda elástica, cara de esfuerzo incluida.' },
-    { type:'Cuenta atrás', icon:'⏱️', title:'Días hasta volver a correr (estimado)', detail:'Sticker de cuenta atrás. Genera expectación y seguimiento del proceso.' },
-    { type:'Slider de emoji', icon:'😤', title:'"¿Cómo de paciente me veis hoy del 0 al 10?"', detail:'Sticker deslizante, tono de humor autoconsciente.' },
-  ],
-  travel:[
-    { type:'Encuesta', icon:'📊', title:'¿Playa o montaña en el próximo viaje?', detail:'Encuesta sencilla para planear el contenido futuro con la audiencia.' },
-    { type:'Quiz', icon:'❓', title:'"¿Adivináis dónde estoy?"', detail:'Sticker de quiz con 2-3 opciones de ciudad/país antes de revelar el destino en el post.' },
-    { type:'Detrás de cámaras', icon:'🎬', title:'Lo que no sale en el carrete final', detail:'Stories del proceso: maleta, vuelo, primer paseo sin editar.' },
-  ],
-  street:[
-    { type:'Pregunta abierta', icon:'💬', title:'"¿Qué cosa rara fotografiaríais vosotros?"', detail:'Caja de preguntas, buena para descubrir qué conecta con tu audiencia.' },
-    { type:'Encuesta', icon:'📊', title:'¿Color o blanco y negro para esta?', detail:'Muestra dos versiones editadas y deja que decidan el estilo final.' },
-    { type:'Detrás de cámaras', icon:'🎬', title:'El momento exacto en que la viste', detail:'Vídeo corto caminando hasta el punto donde hiciste la foto.' },
-  ],
-};
+const STORY_IDEAS = [
+  { type:'Encuesta', icon:'📊', title:'"¿Os gusta más así o con otro estilo?"', detail:'Sticker de encuesta mostrando dos versiones editadas de la misma foto.' },
+  { type:'Pregunta abierta', icon:'💬', title:'"¿Qué os transmite esta foto?"', detail:'Caja de preguntas para generar conversación directa con quien la vea.' },
+  { type:'Detrás de cámaras', icon:'🎬', title:'El momento real antes del recorte', detail:'Vídeo corto o boomerang mostrando el contexto completo de la toma.' },
+  { type:'Cuenta atrás / ubicación', icon:'📍', title:'Sticker de ubicación + texto breve', detail:'Sitúa dónde la hiciste, suma descubrimiento al contenido.' },
+];
 
-const REEL_BANK = {
-  gijon:[
-    { title:'Gijón en 24 horas', hook:'"Esto es todo lo que puedes hacer en Gijón en un solo día"', dev:'Cortes rápidos: amanecer en San Lorenzo → café en Cimavilla → paseo por el puerto → atardecer en el Cerro de Santa Catalina (Elogio del Horizonte).', close:'Texto final: "¿Te falta algún sitio? Dímelo en comentarios" + CTA a guardar el reel.' },
-    { title:'Lo que nadie te enseña de Gijón', hook:'"La parte de Gijón que no sale en Google"', dev:'3-4 rincones poco conocidos, cada uno con un plano distinto (general → detalle → tú caminando).', close:'Cierre con plano fijo + texto: "Guarda esto para tu próxima visita".' },
-  ],
-  sport:[
-    { title:'Semana de recuperación', hook:'"Así es una semana real recuperándote de una lesión de Aquiles"', dev:'Día a día en clips de 1-2s: fisio, gym adaptado, hielo, movilidad, frustración real, pequeña victoria.', close:'Texto: "La vuelta no es lineal" + pregunta a la audiencia sobre su propio proceso.' },
-    { title:'Antes / después del trail', hook:'"Hace 3 meses no podía ni andar sin cojear"', dev:'Split screen o transición entre clip antiguo corriendo y clip actual en rehab, mostrando progreso honesto.', close:'CTA: "Si estás en las mismas, no estás solo. Cuéntame en qué punto vas".' },
-  ],
-  travel:[
-    { title:'3 segundos que justifican el viaje', hook:'Plano del momento más espectacular del viaje, sin contexto, directo.', dev:'Storytelling inverso: muestra el resultado primero, luego retrocede para explicar cómo llegaste hasta ahí.', close:'Texto: "¿A dónde os llevo el próximo viaje?" + encuesta en comentarios.' },
-    { title:'Lo que llevo en la mochila', hook:'"Esto es lo único que llevo cuando viajo para fotografiar"', dev:'Flat lay o mano sacando cada objeto, ritmo rápido con música, un dato útil por objeto.', close:'CTA: "Guarda esto para tu próximo viaje".' },
-  ],
-  street:[
-    { title:'Encuentra la foto', hook:'"Caminé 10 minutos y encontré esto"', dev:'POV caminando, zoom progresivo hacia el detalle curioso, música que genera intriga.', close:'Reveal final con la foto editada + texto: "A veces solo hay que mirar más despacio".' },
-    { title:'3 fotos, 3 historias', hook:'"Estas tres fotos las hice el mismo día, y cada una tiene su historia"', dev:'Una foto por cada 5-6 segundos, voz en off o texto breve explicando el contexto curioso de cada una.', close:'Pregunta: "¿Cuál os gusta más?" + flecha a comentarios.' },
-  ],
-};
+const REEL_STRUCTURES = [
+  { hook:'Plano directo de la foto/momento más fuerte, sin explicación previa.', dev:'Recorrido por el resto de fotos del carrete, ritmo ágil, un corte cada 1-2s.', close:'Texto final breve + pregunta a la audiencia o CTA a guardar.' },
+  { hook:'POV: cómo llegaste hasta ese momento (caminando, viajando, etc).', dev:'Construcción progresiva con las fotos en orden cronológico real.', close:'Reveal de la imagen final + frase corta que resuma el porqué.' },
+  { hook:'Contraste fuerte entre la primera y la última foto del carrete.', dev:'Transición rápida mostrando el resto como contexto.', close:'CTA: "¿Cuál os gusta más, la primera o la última?"' },
+];
 
 /* ---------- RENDER ---------- */
 function renderContent(){
   const el = document.getElementById('view-content');
+
   el.innerHTML = `
     <div class="fade-up" style="margin-top:6px;">
       <div class="section-eyebrow">Módulo 02</div>
       <h1 class="section-title">Asistente de ideas</h1>
-      <p class="section-desc">Genera posts, stories y guiones de reels a partir de tus pilares de contenido. Tú decides qué usar y cómo lo cuentas.</p>
+      <p class="section-desc">Sube una o varias fotos. La app analiza luz, color y composición para sugerirte el formato, la música y el texto que mejor encajan.</p>
     </div>
 
-    <div class="fade-up" style="display:flex; gap:8px; margin-bottom:16px; background:var(--asphalt-card); padding:5px; border-radius:16px; border:1px solid var(--line-soft);">
-      ${tabBtn('posts','Posts')}
-      ${tabBtn('stories','Stories')}
-      ${tabBtn('reels','Reels')}
-    </div>
+    ${ContentState.photos.length === 0 ? renderUploadZone() : renderPhotoStrip()}
 
-    <div class="fade-up" style="margin-bottom:18px;">
-      <div class="section-eyebrow" style="margin-bottom:10px;">Tema</div>
-      <div style="display:flex; gap:8px; overflow-x:auto; padding-bottom:4px;">
-        ${TOPICS.map(t => `
-          <button class="topic-btn" data-topic="${t.id}" style="flex-shrink:0; display:flex; align-items:center; gap:7px; padding:9px 14px; border-radius:30px; font-size:12px; font-weight:700; border:1px solid ${ContentState.activeTopic===t.id?'var(--rust-bright)':'var(--line-soft)'}; background:${ContentState.activeTopic===t.id?'rgba(196,90,59,0.18)':'var(--asphalt-card)'}; color:${ContentState.activeTopic===t.id?'var(--rust-bright)':'var(--bone)'};">
-            <span>${t.icon}</span>${t.label}
-          </button>
-        `).join('')}
-      </div>
-    </div>
-
-    <button class="btn btn-primary btn-block fade-up" id="btnGenerate" style="margin-bottom:18px;">
-      <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
-      Generar idea nueva
-    </button>
-
-    <div id="resultArea"></div>
+    <div id="contentResultArea"></div>
   `;
 
-  document.querySelectorAll('[data-tab]').forEach(b=> b.addEventListener('click', ()=>{ ContentState.activeTab = b.dataset.tab; renderContent(); }));
-  document.querySelectorAll('.topic-btn').forEach(b=> b.addEventListener('click', ()=>{ ContentState.activeTopic = b.dataset.topic; renderContent(); }));
-  document.getElementById('btnGenerate').addEventListener('click', generateIdea);
+  const dz = document.getElementById('contentDropZone');
+  if(dz) dz.addEventListener('click', ()=> document.getElementById('contentFileInput').click());
 
-  if(ContentState.lastResult) renderResult(ContentState.lastResult);
+  const addMoreBtn = document.getElementById('btnAddMorePhotos');
+  if(addMoreBtn) addMoreBtn.addEventListener('click', ()=> document.getElementById('contentFileInput').click());
+
+  const clearBtn = document.getElementById('btnClearPhotos');
+  if(clearBtn) clearBtn.addEventListener('click', ()=>{
+    ContentState.photos = [];
+    ContentState.analysis = null;
+    ContentState.lastResult = null;
+    renderContent();
+  });
+
+  document.querySelectorAll('.photo-thumb-remove').forEach(b=>{
+    b.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      const idx = parseInt(b.dataset.idx);
+      ContentState.photos.splice(idx,1);
+      ContentState.analysis = null;
+      ContentState.lastResult = null;
+      renderContent();
+    });
+  });
+
+  const analyzeBtn = document.getElementById('btnAnalyze');
+  if(analyzeBtn) analyzeBtn.addEventListener('click', runAnalysis);
+
+  if(ContentState.lastResult) renderContentResult(ContentState.lastResult);
 }
 
-function tabBtn(id,label){
-  const active = ContentState.activeTab===id;
-  return `<button data-tab="${id}" style="flex:1; padding:10px; border-radius:12px; font-size:12.5px; font-weight:700; transition:all .2s; ${active?'background:var(--rust); color:var(--bone);':'color:var(--bone-dim);'}">${label}</button>`;
+function renderUploadZone(){
+  return `
+    <div class="card fade-up" id="contentDropZone" style="border:1.5px dashed var(--line); text-align:center; padding:44px 20px; cursor:pointer;">
+      <svg viewBox="0 0 24 24" width="30" height="30" stroke="var(--rust-bright)" fill="none" stroke-width="1.5" style="margin-bottom:12px;"><path d="M12 16V4M12 4l-4 4M12 4l4 4"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+      <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Sube una o varias fotos</div>
+      <div style="font-size:11.5px; color:var(--bone-dim);">Una sola foto → ideas de post o story · Varias → también te sugiere si dan para reel</div>
+    </div>
+  `;
 }
 
-function generateIdea(){
-  const btn = document.getElementById('btnGenerate');
+function renderPhotoStrip(){
+  return `
+    <div class="fade-up" style="margin-bottom:18px;">
+      <div style="display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; margin-bottom:12px;">
+        ${ContentState.photos.map((p,idx)=>`
+          <div style="position:relative; flex-shrink:0; width:72px; height:72px; border-radius:12px; overflow:hidden; border:1px solid var(--line-soft);">
+            <img src="${p.dataUrl}" style="width:100%; height:100%; object-fit:cover; display:block;">
+            <button class="photo-thumb-remove" data-idx="${idx}" style="position:absolute; top:3px; right:3px; width:18px; height:18px; border-radius:50%; background:rgba(0,0,0,0.65); display:flex; align-items:center; justify-content:center;">
+              <svg viewBox="0 0 24 24" width="10" height="10" stroke="#fff" fill="none" stroke-width="2.5"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+        `).join('')}
+        <button id="btnAddMorePhotos" style="flex-shrink:0; width:72px; height:72px; border-radius:12px; border:1.5px dashed var(--line); display:flex; align-items:center; justify-content:center; color:var(--bone-dim);">
+          <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost btn-sm" id="btnClearPhotos" style="flex:1;">Vaciar</button>
+        <button class="btn btn-primary btn-sm" id="btnAnalyze" style="flex:2;">
+          <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+          Analizar y sugerir
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- ANÁLISIS TÉCNICO DE IMAGEN ---------- */
+function analyzeImageBasic(img){
+  const c = document.createElement('canvas');
+  const size = 100;
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, size, size);
+  const { data } = ctx.getImageData(0,0,size,size);
+
+  let sumR=0,sumG=0,sumB=0,sumLum=0,sumSat=0;
+  let prevLum = null, edgeSum = 0, edgeCount=0;
+  const total = size*size;
+
+  for(let i=0;i<data.length;i+=4){
+    const r=data[i],g=data[i+1],b=data[i+2];
+    const lum = 0.299*r+0.587*g+0.114*b;
+    const max = Math.max(r,g,b), min = Math.min(r,g,b);
+    const sat = max===0 ? 0 : (max-min)/max;
+    sumR+=r; sumG+=g; sumB+=b; sumLum+=lum; sumSat+=sat;
+    if(prevLum!==null){ edgeSum += Math.abs(lum-prevLum); edgeCount++; }
+    prevLum = lum;
+  }
+
+  const avgLum = sumLum/total;
+  const avgR = sumR/total, avgG = sumG/total, avgB = sumB/total;
+  const avgSat = sumSat/total;
+  const edginess = edgeCount? edgeSum/edgeCount : 0; // proxy de "textura/detalle/movimiento visual"
+
+  return { avgLum, avgR, avgG, avgB, avgSat, edginess };
+}
+
+function classifyMood(stats){
+  const warmth = stats.avgR - stats.avgB;
+  if(stats.avgSat > 0.5) return 'vivid';
+  if(stats.edginess > 28 && stats.avgSat < 0.28) return 'highContrast';
+  if(warmth > 14) return 'warm';
+  if(warmth < -10) return 'cool';
+  return 'neutral';
+}
+
+function runAnalysis(){
+  const btn = document.getElementById('btnAnalyze');
   btn.disabled = true;
-  btn.innerHTML = `<span class="spin" style="display:inline-block; width:14px; height:14px; border:2px solid rgba(255,255,255,0.3); border-top-color:#fff; border-radius:50%; animation:spin 0.7s linear infinite;"></span> Pensando...`;
+  btn.innerHTML = `<span style="display:inline-block; width:13px; height:13px; border:2px solid rgba(255,255,255,0.3); border-top-color:#fff; border-radius:50%; animation:spin .7s linear infinite;"></span> Analizando...`;
   if(!document.getElementById('spinStyle')){
     const s = document.createElement('style'); s.id='spinStyle';
     s.textContent = '@keyframes spin{to{transform:rotate(360deg);}}';
@@ -140,106 +232,197 @@ function generateIdea(){
   }
 
   setTimeout(()=>{
-    let result;
-    const topic = ContentState.activeTopic;
-    if(ContentState.activeTab==='posts'){
-      const bank = POST_BANK[topic];
-      result = { type:'post', topic, data: bank[Math.floor(Math.random()*bank.length)] };
-    } else if(ContentState.activeTab==='stories'){
-      const bank = STORY_BANK[topic];
-      result = { type:'story', topic, data: bank[Math.floor(Math.random()*bank.length)] };
+    const allStats = ContentState.photos.map(p => analyzeImageBasic(p.img));
+    const n = allStats.length;
+    const agg = {
+      avgLum: allStats.reduce((s,x)=>s+x.avgLum,0)/n,
+      avgR: allStats.reduce((s,x)=>s+x.avgR,0)/n,
+      avgG: allStats.reduce((s,x)=>s+x.avgG,0)/n,
+      avgB: allStats.reduce((s,x)=>s+x.avgB,0)/n,
+      avgSat: allStats.reduce((s,x)=>s+x.avgSat,0)/n,
+      edginess: allStats.reduce((s,x)=>s+x.edginess,0)/n,
+    };
+    const mood = classifyMood(agg);
+
+    // variación entre fotos -> si hay mucha diversidad de luz/color, sugiere más "narrativa" (reel)
+    const lumValues = allStats.map(s=>s.avgLum);
+    const lumVariance = Math.max(...lumValues) - Math.min(...lumValues);
+
+    let formatSuggestion;
+    if(n === 1){
+      formatSuggestion = agg.edginess > 25 || agg.avgSat > 0.45
+        ? { type:'post', reason:'Una sola imagen con fuerza visual propia — funciona bien como post individual.' }
+        : { type:'story', reason:'Encaja bien como contenido espontáneo de story, sin necesidad de carrete.' };
+    } else if(n >= 2 && n <= 4){
+      formatSuggestion = lumVariance > 60
+        ? { type:'reel', reason:`Las ${n} fotos tienen bastante variación de luz entre sí — eso suele funcionar mejor como secuencia en reel que como carrete estático.` }
+        : { type:'post', reason:`Buen conjunto homogéneo para un carrete de post — las ${n} fotos comparten una misma atmósfera.` };
     } else {
-      const bank = REEL_BANK[topic];
-      result = { type:'reel', topic, data: bank[Math.floor(Math.random()*bank.length)] };
+      formatSuggestion = { type:'reel', reason:`Con ${n} fotos tienes material de sobra para construir una narrativa visual en reel.` };
     }
-    ContentState.lastResult = result;
-    renderResult(result);
+
+    ContentState.analysis = { mood, agg, formatSuggestion, n };
+    ContentState.lastResult = buildContentResult(ContentState.analysis);
+    renderContentResult(ContentState.lastResult);
+
     btn.disabled = false;
-    btn.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg> Generar otra idea`;
-  }, 550);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg> Analizar de nuevo`;
+  }, 500);
 }
 
-function renderResult(result){
-  const area = document.getElementById('resultArea');
-  if(result.type==='post') area.innerHTML = renderPostResult(result.data);
-  if(result.type==='story') area.innerHTML = renderStoryResult(result.data);
-  if(result.type==='reel') area.innerHTML = renderReelResult(result.data);
+function buildContentResult(analysis){
+  const { mood, formatSuggestion, n } = analysis;
+  const hookBank = CAPTION_HOOKS[mood];
+  const hook = hookBank[Math.floor(Math.random()*hookBank.length)];
+  const body = CAPTION_BODIES[Math.floor(Math.random()*CAPTION_BODIES.length)];
+  const tags = [...HASHTAG_POOL[mood], ...HASHTAG_POOL.base].slice(0,7);
+  const music = MUSIC_BANK[mood][Math.floor(Math.random()*MUSIC_BANK[mood].length)];
+
+  let extra = null;
+  if(formatSuggestion.type === 'story'){
+    extra = STORY_IDEAS[Math.floor(Math.random()*STORY_IDEAS.length)];
+  }
+  if(formatSuggestion.type === 'reel'){
+    extra = REEL_STRUCTURES[Math.floor(Math.random()*REEL_STRUCTURES.length)];
+  }
+
+  return { mood, n, formatSuggestion, hook, body, tags, music, extra };
+}
+
+/* ---------- RENDER RESULTADO ---------- */
+const MOOD_LABELS = {
+  warm:{ label:'Cálido', color:'#E06E4A' },
+  cool:{ label:'Frío / Atmosférico', color:'#7BA0A8' },
+  highContrast:{ label:'Alto contraste', color:'#D9D3C6' },
+  vivid:{ label:'Muy saturado', color:'#C45A3B' },
+  neutral:{ label:'Neutro', color:'#A89C87' },
+};
+const FORMAT_LABELS = { post:'Post', story:'Story', reel:'Reel' };
+
+function renderContentResult(result){
+  const area = document.getElementById('contentResultArea');
+  const moodInfo = MOOD_LABELS[result.mood];
+
+  area.innerHTML = `
+    <div class="card fade-up" style="margin-bottom:14px; border-color:rgba(196,90,59,0.25);">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+        <span style="width:8px;height:8px;border-radius:50%;background:${moodInfo.color};"></span>
+        <span style="font-family:var(--font-mono); font-size:10px; text-transform:uppercase; letter-spacing:0.5px; color:var(--bone-dim);">${result.n} foto${result.n>1?'s':''} · Tono ${moodInfo.label}</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+        <div style="font-family:var(--font-display); font-size:20px; color:var(--rust-bright);">${FORMAT_LABELS[result.formatSuggestion.type]}</div>
+        <div style="font-size:10px; font-family:var(--font-mono); background:rgba(196,90,59,0.15); color:var(--rust-bright); padding:3px 8px; border-radius:8px;">SUGERIDO</div>
+      </div>
+      <div style="font-size:12.5px; color:var(--bone-dim); line-height:1.5;">${result.formatSuggestion.reason}</div>
+    </div>
+
+    <div class="card fade-up" style="margin-bottom:14px;">
+      <div class="section-eyebrow" style="margin-bottom:10px;">Texto sugerido</div>
+      <div style="font-family:var(--font-display); font-size:15px; line-height:1.3; margin-bottom:8px;">${result.hook}</div>
+      <div style="font-size:13px; color:var(--bone-dim); line-height:1.5; margin-bottom:14px;">${result.body}</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;">
+        ${result.tags.map(t=>`<span style="font-family:var(--font-mono); font-size:10px; background:rgba(196,90,59,0.12); color:var(--rust-bright); padding:5px 9px; border-radius:8px;">${t}</span>`).join('')}
+      </div>
+      <button class="btn btn-ghost btn-sm btn-block" id="btnCopyContentText">Copiar texto</button>
+    </div>
+
+    <div class="card fade-up" style="margin-bottom:14px;">
+      <div class="section-eyebrow" style="margin-bottom:10px;">🎵 Sugerencia de música</div>
+      <div style="font-weight:700; font-size:13px; margin-bottom:4px;">${result.music.title}</div>
+      <div style="font-size:12px; color:var(--bone-dim); line-height:1.5;">${result.music.vibe}</div>
+    </div>
+
+    ${result.formatSuggestion.type === 'story' ? renderStoryExtra(result.extra) : ''}
+    ${result.formatSuggestion.type === 'reel' ? renderReelExtra(result.extra) : ''}
+
+    <button class="btn btn-primary btn-block fade-up" id="btnAddToCalendar" style="margin-top:4px;">+ Añadir al plan</button>
+  `;
+
+  const copyBtn = document.getElementById('btnCopyContentText');
+  if(copyBtn) copyBtn.addEventListener('click', ()=>{
+    const text = `${result.hook}\n\n${result.body}\n\n${result.tags.join(' ')}`;
+    navigator.clipboard.writeText(text).then(()=> showToast('Texto copiado', '📋'))
+      .catch(()=> showToast('No se pudo copiar'));
+  });
 
   const addBtn = document.getElementById('btnAddToCalendar');
-  if(addBtn) addBtn.addEventListener('click', ()=> addResultToCalendar(result));
-  const copyBtn = document.getElementById('btnCopyCaption');
-  if(copyBtn) copyBtn.addEventListener('click', ()=> copyCaptionText(result.data));
+  if(addBtn) addBtn.addEventListener('click', ()=>{
+    openCalendarModal({ type:result.formatSuggestion.type, data:{ hook:result.hook, title:result.hook, body:result.body, tags:result.tags } });
+  });
 }
 
-function renderPostResult(d){
-  const caption = `${d.hook}\n\n${d.body}`;
+function renderStoryExtra(extra){
   return `
-    <div class="card fade-up">
-      <div class="section-eyebrow" style="margin-bottom:10px;">Idea de post</div>
-      <div style="font-family:var(--font-display); font-size:16px; line-height:1.3; margin-bottom:10px;">${d.hook}</div>
-      <div style="font-size:13px; color:var(--bone-dim); line-height:1.55; margin-bottom:16px;">${d.body}</div>
-      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:18px;">
-        ${d.tags.map(t=>`<span style="font-family:var(--font-mono); font-size:10px; background:rgba(196,90,59,0.12); color:var(--rust-bright); padding:5px 9px; border-radius:8px;">${t}</span>`).join('')}
-      </div>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-ghost btn-sm" id="btnCopyCaption" style="flex:1;">Copiar texto</button>
-        <button class="btn btn-primary btn-sm" id="btnAddToCalendar" style="flex:1;">+ Añadir al plan</button>
-      </div>
-    </div>
-  `;
-}
-
-function renderStoryResult(d){
-  return `
-    <div class="card fade-up">
-      <div class="section-eyebrow" style="margin-bottom:10px;">Idea de story · ${d.type}</div>
-      <div style="display:flex; align-items:flex-start; gap:12px; margin-bottom:14px;">
-        <div style="font-size:26px; flex-shrink:0;">${d.icon}</div>
+    <div class="card fade-up" style="margin-bottom:14px;">
+      <div class="section-eyebrow" style="margin-bottom:10px;">Formato de story</div>
+      <div style="display:flex; align-items:flex-start; gap:12px;">
+        <div style="font-size:24px; flex-shrink:0;">${extra.icon}</div>
         <div>
-          <div style="font-family:var(--font-display); font-size:15px; line-height:1.3; margin-bottom:6px;">${d.title}</div>
-          <div style="font-size:12.5px; color:var(--bone-dim); line-height:1.5;">${d.detail}</div>
+          <div style="font-weight:700; font-size:13px; margin-bottom:4px;">${extra.title}</div>
+          <div style="font-size:12px; color:var(--bone-dim); line-height:1.5;">${extra.detail}</div>
         </div>
       </div>
-      <button class="btn btn-primary btn-sm btn-block" id="btnAddToCalendar">+ Añadir al plan</button>
     </div>
   `;
 }
 
-function renderReelResult(d){
+function renderReelExtra(extra){
   return `
-    <div class="card fade-up">
-      <div class="section-eyebrow" style="margin-bottom:10px;">Guion de reel</div>
-      <div style="font-family:var(--font-display); font-size:16px; margin-bottom:16px;">${d.title}</div>
-
-      ${reelStep('0-3s', 'GANCHO', d.hook, '#E06E4A')}
-      ${reelStep('3-15s', 'DESARROLLO', d.dev, '#D4C4A8')}
-      ${reelStep('15-20s', 'CIERRE', d.close, '#5B6B4F')}
-
-      <button class="btn btn-primary btn-sm btn-block" id="btnAddToCalendar" style="margin-top:6px;">+ Añadir al plan</button>
+    <div class="card fade-up" style="margin-bottom:14px;">
+      <div class="section-eyebrow" style="margin-bottom:10px;">Estructura de reel</div>
+      ${reelStep('0-3s','GANCHO', extra.hook, '#E06E4A')}
+      ${reelStep('3-15s','DESARROLLO', extra.dev, '#D4C4A8')}
+      ${reelStep('15-20s','CIERRE', extra.close, '#5B6B4F')}
     </div>
   `;
 }
 
 function reelStep(time,label,text,color){
   return `
-    <div style="display:flex; gap:12px; margin-bottom:14px;">
-      <div style="flex-shrink:0; width:56px;">
-        <div style="font-family:var(--font-mono); font-size:9.5px; color:${color}; font-weight:700;">${time}</div>
+    <div style="display:flex; gap:12px; margin-bottom:12px;">
+      <div style="flex-shrink:0; width:50px;">
+        <div style="font-family:var(--font-mono); font-size:9px; color:${color}; font-weight:700;">${time}</div>
       </div>
-      <div style="flex:1; border-left:2px solid ${color}; padding-left:12px;">
-        <div style="font-family:var(--font-mono); font-size:9.5px; letter-spacing:0.5px; color:${color}; margin-bottom:4px;">${label}</div>
-        <div style="font-size:12.5px; line-height:1.5; color:var(--bone-dim);">${text}</div>
+      <div style="flex:1; border-left:2px solid ${color}; padding-left:11px;">
+        <div style="font-family:var(--font-mono); font-size:9px; letter-spacing:0.5px; color:${color}; margin-bottom:3px;">${label}</div>
+        <div style="font-size:12px; line-height:1.5; color:var(--bone-dim);">${text}</div>
       </div>
     </div>
   `;
 }
 
-function copyCaptionText(d){
-  const text = `${d.hook}\n\n${d.body}\n\n${d.tags.join(' ')}`;
-  navigator.clipboard.writeText(text).then(()=> showToast('Texto copiado', '📋'))
-    .catch(()=> showToast('No se pudo copiar'));
+/* ---------- FILE UPLOAD (multi-foto) ---------- */
+function ensureContentFileInput(){
+  if(document.getElementById('contentFileInput')) return;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.id = 'contentFileInput';
+  input.accept = 'image/*';
+  input.multiple = true;
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', (e)=>{
+    const files = Array.from(e.target.files || []);
+    let pending = files.length;
+    if(!pending) return;
+    files.forEach(file=>{
+      const reader = new FileReader();
+      reader.onload = (ev)=>{
+        const img = new Image();
+        img.onload = ()=>{
+          ContentState.photos.push({ img, name:file.name, dataUrl: ev.target.result });
+          pending--;
+          if(pending===0){
+            ContentState.analysis = null;
+            ContentState.lastResult = null;
+            renderContent();
+          }
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = '';
+  });
 }
-
-function addResultToCalendar(result){
-  openCalendarModal(result);
-}
+ensureContentFileInput();
